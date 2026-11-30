@@ -447,11 +447,11 @@
 
 	// Native-equivalent writes, mirroring the installed ERPNext callback field for field and in order.
 	// set_value mutates the doc synchronously, so `amount` must be read after qty/rate are written.
-	function apply_native_balance_update(frm, cdt, cdn, r) {
+	function apply_native_balance_update(frm, cdt, cdn, r, preserve_count) {
 		const row = locals[cdt] && locals[cdt][cdn];
 		if (!row) return;
 		const calls = [];
-		if (!frm.doc.scan_mode) {
+		if (!preserve_count && !frm.doc.scan_mode) {
 			calls.push(frappe.model.set_value(cdt, cdn, "qty", r.message.qty));
 		}
 		calls.push(frappe.model.set_value(cdt, cdn, "valuation_rate", r.message.rate));
@@ -463,8 +463,12 @@
 		calls.push(
 			frappe.model.set_value(cdt, cdn, "use_serial_batch_fields", r.message.use_serial_batch_fields)
 		);
-		if (frm.doc.purpose === "Stock Reconciliation" && !frm.doc.scan_mode) {
+		if (!preserve_count && frm.doc.purpose === "Stock Reconciliation" && !frm.doc.scan_mode) {
 			calls.push(frappe.model.set_value(cdt, cdn, "serial_no", r.message.serial_nos));
+		}
+		if (preserve_count && !is_empty(row.qty)) {
+			calls.push(frappe.model.set_value(cdt, cdn, "quantity_difference", flt(row.qty) - flt(row.current_qty)));
+			calls.push(frappe.model.set_value(cdt, cdn, "amount_difference", flt(row.amount) - flt(row.current_amount)));
 		}
 		return Promise.all(calls);
 	}
@@ -473,8 +477,20 @@
 		if (!frm || frm._sr_valuation_adapter_installed) return;
 		frm._sr_valuation_adapter_installed = true;
 
+		// ERPNext uses this bulk event for posting date/time changes, not item selection.
+		const native_trigger = frm.trigger;
+		frm.trigger = function (event, ...args) {
+			if (event !== "set_valuation_rate_and_qty_for_all_items" || !enabled()) {
+				return native_trigger.call(this, event, ...args);
+			}
+			for (const row of frm.doc.items || []) {
+				frm.events.set_valuation_rate_and_qty(frm, row.doctype, row.name, true);
+			}
+			return frappe.after_server_call?.() || Promise.resolve();
+		};
+
 		const native_fn = frm.events.set_valuation_rate_and_qty;
-		frm.events.set_valuation_rate_and_qty = function (frm, cdt, cdn) {
+		frm.events.set_valuation_rate_and_qty = function (frm, cdt, cdn, preserve_count = false) {
 			if (!enabled()) {
 				return native_fn ? native_fn.apply(this, arguments) : undefined;
 			}
@@ -530,7 +546,7 @@
 						if (skip_row(live)) return;
 						return apply_custom_balance_update(frm, cdt, cdn, r, live);
 					}
-					return apply_native_balance_update(frm, cdt, cdn, r);
+					return apply_native_balance_update(frm, cdt, cdn, r, preserve_count);
 				},
 			});
 		};

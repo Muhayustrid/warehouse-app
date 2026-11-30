@@ -3156,6 +3156,29 @@ test("r6_posting_date_change_refreshes_native_row_balance", async () => {
 	assert.equal(env.locals[R5_CDT].row1.current_qty, 0, "balance for the new posting date must be applied");
 });
 
+for (const [field, value, count] of [["posting_date", "2020-01-01", 0], ["posting_time", "12:34:00", 5]]) {
+	test(`${field} refreshes the baseline without changing the native count (${count})`, async () => {
+		const env = setupEnvironment();
+		const row = r5_newRow({ qty: count, serial_no: "COUNTED-SERIAL" });
+		env.locals[R5_CDT].row1 = row;
+		env.frm.doc.items = [row];
+		await env.frm.trigger("setup");
+
+		env.frm.doc[field] = value;
+		await env.frm.trigger(field);
+		env.pendingBalanceCalls[0].callback({ message: { qty: 9, rate: 12, serial_nos: "SYSTEM-SERIAL", use_serial_batch_fields: 1 } });
+		await tick();
+
+		assert.equal(row.qty, count);
+		assert.equal(row.valuation_rate, 12);
+		assert.equal(row.serial_no, "COUNTED-SERIAL");
+		assert.equal(row.current_qty, 9);
+		assert.equal(row.current_serial_no, "SYSTEM-SERIAL");
+		assert.equal(row.quantity_difference, count - 9);
+		assert.equal(row.amount_difference, (count - 9) * 12);
+	});
+}
+
 test("r6_posting_date_change_still_drops_balance_requested_for_old_date", async () => {
 	const env = setupEnvironment();
 	env.locals[R5_CDT].row1 = r5_newRow();

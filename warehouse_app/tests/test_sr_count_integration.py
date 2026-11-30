@@ -1104,8 +1104,8 @@ class TestSrCountIntegration(FrappeTestCase):
         )
         self.assertEqual(flt(sle_qty, 6), expected_qty)
 
-    def test_19_unchanged_row_in_stock_uom_is_dropped_on_submit(self):
-        """Count equal to system stock (stock UOM, same rate) is dropped; changed rows post."""
+    def test_19_only_changed_rows_post_to_stock_ledger(self):
+        """POS Next may retain no-change rows as evidence, but only changed rows post."""
         same = self.make_test_item("C19S", stock_uom="Pcs", pack_factor=6.0)
         moved = self.make_test_item("C19M", stock_uom="Pcs", pack_factor=6.0)
         self.make_stock_entry(same, 6000.0, 1000.3, posting_date="2026-11-01")
@@ -1120,9 +1120,13 @@ class TestSrCountIntegration(FrappeTestCase):
         sr.submit()
         frappe.db.commit()
         sr.reload()
-        self.assertEqual([r.item_code for r in sr.items], [moved])
+        expected = [same, moved] if "pos_next" in frappe.get_installed_apps() else [moved]
+        self.assertEqual([r.item_code for r in sr.items], expected)
         self.assertFalse(frappe.db.exists(
             "Stock Ledger Entry", {"voucher_no": sr.name, "item_code": same, "is_cancelled": 0}
+        ))
+        self.assertTrue(frappe.db.exists(
+            "Stock Ledger Entry", {"voucher_no": sr.name, "item_code": moved, "is_cancelled": 0}
         ))
 
     def test_20_same_qty_new_rate_is_kept(self):
@@ -1151,8 +1155,8 @@ class TestSrCountIntegration(FrappeTestCase):
         self.assertEqual(len(sr.items), 1)
         self.assertEqual(sr.items[0].qty, 1072.5)
 
-    def test_22_desk_save_drops_unchanged_rows(self):
-        """Desk form save (savedocs) by a stock viewer drops no-change rows on the draft."""
+    def test_22_desk_draft_keeps_unchanged_rows(self):
+        """A saved Desk draft retains counted rows even if they match the ledger."""
         same = self.make_test_item("C22S", stock_uom="Pcs", pack_factor=6.0)
         moved = self.make_test_item("C22M", stock_uom="Pcs", pack_factor=6.0)
         self.make_stock_entry(same, 6000.0, 1000.0, posting_date="2026-11-01")
@@ -1174,7 +1178,15 @@ class TestSrCountIntegration(FrappeTestCase):
             desk_sr = build().insert()
         self.track_sr(desk_sr)
         frappe.db.commit()
-        self.assertEqual([r.item_code for r in desk_sr.items], [moved])
+        desk_sr.reload()
+        self.assertEqual([(r.item_code, r.custom_qty_after) for r in desk_sr.items], [(same, 1000), (moved, 1056)])
+        with patch.dict(frappe.form_dict, {"cmd": "frappe.desk.form.save.savedocs"}):
+            desk_sr.posting_date = "2026-11-02"
+            desk_sr.posting_time = "12:34:00"
+            confirm_count_rows(desk_sr)
+            desk_sr.save()
+        desk_sr.reload()
+        self.assertEqual([(r.item_code, r.custom_qty_after) for r in desk_sr.items], [(same, 1000), (moved, 1056)])
 
     def test_23_desk_save_by_outlet_user_keeps_rows_blind(self):
         """POSNext outlet user (no HQ role) saving via Desk keeps no-change rows on the draft."""
@@ -1190,18 +1202,13 @@ class TestSrCountIntegration(FrappeTestCase):
         self._created_docs.append(("User", user.name))
         frappe.db.commit()
 
-        from warehouse_app.overrides.stock_reconciliation import _desk_save_by_stock_viewer
-
+        sr = self._pack_sr(item, 1000.0, valuation_rate=None)
         try:
             frappe.set_user(email)
             with patch.dict(frappe.form_dict, {"cmd": "frappe.desk.form.save.savedocs"}):
-                self.assertFalse(_desk_save_by_stock_viewer())
+                sr.insert(ignore_permissions=True)
         finally:
             frappe.set_user("Administrator")
-        with patch.dict(frappe.form_dict, {"cmd": "frappe.desk.form.save.savedocs"}):
-            self.assertTrue(_desk_save_by_stock_viewer())
-            with patch("warehouse_app.overrides.stock_reconciliation._desk_save_by_stock_viewer", return_value=False):
-                sr = self._pack_sr(item, 1000.0).insert()
         self.track_sr(sr)
         frappe.db.commit()
         self.assertEqual(len(sr.items), 1)
