@@ -381,7 +381,7 @@ const PAGE_REPORT = 'Showing {first} to {last} of {totalRecords} results'
 				</div>
 
 				<!-- export popover -->
-				<div v-if="can.export && tab !== 'balance'" class="filterwrap">
+				<div v-if="can.export" class="filterwrap">
 					<button type="button" class="btn filterbtn" :disabled="exporting" @click="exportOpen = !exportOpen">
 						<DownloadIcon :size="14" :stroke-width="2" />
 						<span>Export</span>

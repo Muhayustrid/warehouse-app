@@ -3,6 +3,16 @@
 Compressed 2026-11-06. Full prior history: `git show 810dacc:PROJECT_STATE.md`, TASKS.md (W1–W46),
 W49 evidence: docs/proofs/2026-11-05-sr-counted-input-protection.md.
 
+## W58 (2026-12-01) — Inventory Stock Balance export DONE (deployed to dev.localhost:8000)
+- `inventory.export(kind="balance")`: same filters as the screen, period ignored, xlsx/csv, Total row, filename "Stock Balance". 100k row cap like the other tabs. `_stock_balance` helper extracted so screen and export share one query.
+- SPA: Export button now visible on the Stock Balance tab (was hidden).
+- Evidence: test_inventory_company 14/14 (new test_export_balance), inventory-regression 5/5, `npm run build` OK. HTTP on dev.localhost: real `Stock Balance.csv` (1962 data rows + header + Total, stock value 4,475,159,867.98) and valid xlsx.
+- Dev deploy: warehouse_app added to compose.dev.yaml bind mounts (docker/ is local-only), app containers recreated; no image rebuild. w40_gate extended with `export_balance` (not run — no safe test site).
+
+## W57 (2026-11-30) — Verified locally, not deployed
+- The Desk posting-time balance refresh preserves counted qty and serials. On sites with POS Next, Desk drafts now use its existing row-retention behavior; standalone Warehouse App keeps the native server filter. Submit and ledger rules are unchanged.
+- Six focused client tests, two controller unit tests, and three srcount integration tests passed. The broad client suite still has the pre-existing posting indicator translation mismatch. Browser verification and deployment are pending.
+
 ## CURRENT (2026-11-06) — W49 SR count protection: committed 810dacc (not pushed/deployed), NOT production-ready
 - In progress (uncommitted): TDD fixes for review findings H1, H2, M4, M5 (scope: warehouse_app only; H3/POSNext out of scope).
   - H2: stock UOM/factor must come from Item master, never row.stock_uom payload.

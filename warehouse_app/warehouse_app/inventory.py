@@ -399,6 +399,13 @@ def stock_balance(
 	qty & valuation rate dalam Default Inventory UOM (fallback stock UOM)."""
 	frappe.has_permission("Bin", "read", throw=True)
 	page, page_len = _page(page, page_len)
+	rows, total, total_value = _stock_balance(
+		(warehouse, item, item_group, search, search_by, company), page_len, (page - 1) * page_len
+	)
+	return {"rows": rows, "total": total, "totals": {"stock_value": total_value}}
+
+def _stock_balance(filter_args, limit, offset):
+	warehouse, item, item_group, search, search_by, company = filter_args
 	conds, values = ["b.actual_qty != 0"], {}
 	if warehouse:
 		conds.append("b.warehouse = %(warehouse)s")
@@ -424,7 +431,7 @@ def stock_balance(
 	base = f"""from `tabBin` b join `tabWarehouse` w on w.name = b.warehouse {UOM_JOIN.replace("s.item_code", "b.item_code")} where {where}"""
 
 	total, total_value = frappe.db.sql(f"select count(*), ifnull(sum(b.stock_value), 0) {base}", values)[0]
-	values.update(limit=page_len, offset=(page - 1) * page_len)
+	values.update(limit=limit, offset=offset)
 	rows = frappe.db.sql(
 		f"""select b.item_code, i.item_name, i.item_group, b.warehouse, {UOM_COLS},
 			b.actual_qty, b.reserved_qty, b.projected_qty, b.valuation_rate, b.stock_value
@@ -436,7 +443,7 @@ def stock_balance(
 		for k in BALANCE_QTY:
 			r[k] = flt(r[k]) / flt(r.factor)
 		r.valuation_rate = flt(r.valuation_rate) * flt(r.factor)
-	return {"rows": rows, "total": total, "totals": {"stock_value": total_value}}
+	return rows, total, total_value
 
 @frappe.whitelist()
 def inventory_info(item_code, warehouse):
@@ -520,6 +527,10 @@ MOVEMENT_HEADER = [
 	"Beginning Qty", "Beginning Value", "In Qty", "In Value",
 	"Out Qty", "Out Value", "Ending Qty", "Ending Value",
 ]
+BALANCE_HEADER = [
+	"Item Code", "Item Name", "Item Group", "Warehouse", "UOM",
+	"Actual Qty", "Reserved Qty", "Projected Qty", "Valuation Rate", "Stock Value",
+]
 
 @frappe.whitelist()
 def export(
@@ -535,8 +546,9 @@ def export(
 	search_by="name",
 	company=None,
 ):
-	"""Unduh tab Stock Cards / Inventory Movements (atau Stock Cards modal bila
-	item_code+warehouse) sesuai filter — kolom sama dgn layar, qty UOM inventaris."""
+	"""Unduh tab Stock Cards / Inventory Movements / Stock Balance (atau Stock
+	Cards modal bila item_code+warehouse) sesuai filter — kolom sama dgn layar,
+	qty UOM inventaris. Stock Balance tanpa periode."""
 	frappe.has_permission("Stock Ledger Entry", "export", throw=True)
 	if kind == "movements":
 		agg = _movement_agg(from_date, to_date, warehouse, item, item_group, item_code, search, search_by, company)
@@ -553,6 +565,25 @@ def export(
 			 "", sum(r.ov for r in agg), "", sum(r.ev for r in agg)]
 		)
 		name = "Inventory Movements"
+	elif kind == "balance":
+		frappe.has_permission("Bin", "read", throw=True)
+		rows, total, total_value = _stock_balance(
+			(warehouse, item, item_group, search, search_by, company), EXPORT_MAX, 0
+		)
+		if total > EXPORT_MAX:
+			frappe.throw(
+				f"{total:,} rows match — export is limited to {EXPORT_MAX:,}. Narrow the filters."
+			)
+		data = [BALANCE_HEADER] + [
+			[
+				r["item_code"], r["item_name"], r["item_group"], r["warehouse"], r["uom"],
+				r["actual_qty"], r["reserved_qty"], r["projected_qty"],
+				r["valuation_rate"], r["stock_value"],
+			]
+			for r in rows
+		]
+		data.append(["Total", "", "", "", "", "", "", "", "", total_value])
+		name = "Stock Balance"
 	else:
 		# ponytail: satu file dibangun di memori; batas EXPORT_MAX baris —
 		# perlu export bertahap (background + File) bila periode melebihi itu.
@@ -574,7 +605,7 @@ def export(
 			for r in rows
 		]
 		name = "Stock Cards" + (f" {item_code}" if item_code else "")
-	filename = f"{name} {from_date or ''}_{to_date or ''}".strip()
+	filename = name if kind == "balance" else f"{name} {from_date or ''}_{to_date or ''}".strip()
 	if file_format == "csv":
 		from frappe.utils.csvutils import to_csv
 

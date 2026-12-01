@@ -230,6 +230,16 @@ def _run_gate(check):
 		f"csv_lines={csv_text.count(chr(10))}, xlsx_bytes={len(xlsx)}",
 	)
 	frappe.response.clear()
+	inventory.export(kind="balance", file_format="csv", item=item.name, from_date=today, to_date=today)
+	balance_csv = frappe.response.get("filecontent", b"").decode("utf-8-sig")
+	check(
+		"export_balance",
+		item.name in balance_csv
+		and balance_csv.count("\n") == 3  # header + 1 baris + Total
+		and frappe.response.get("filename") == "Stock Balance.csv",
+		f"csv_lines={balance_csv.count(chr(10))}, filename={frappe.response.get('filename')}",
+	)
+	frappe.response.clear()
 
 
 def _teardown(check):

@@ -5,7 +5,7 @@
 
 Verifies:
 1. Explicit company filtering across all endpoints: stock_cards, movements,
-   stock_balance, and export (cards + movements).
+   stock_balance, and export (cards + movements + balance).
 2. Positional pagination backwards compatibility (page, page_len preserved when
    company is omitted or appended).
 3. Permission enforcement:
@@ -311,6 +311,29 @@ class TestInventoryCompanyRegression(unittest.TestCase):
             inv.export(kind="movements", company="PT Juara Roti")
             # _movement_agg(from_date, to_date, warehouse, item, item_group, item_code, search, search_by, company)
             self.assertEqual(mock_mov.call_args[0][-1], "PT Juara Roti")
+
+    def test_export_balance(self):
+        """export kind=balance forwards filters, ignores the period and appends a Total row."""
+        row = frappe._dict(
+            item_code="ITEM-01", item_name="Item 1", item_group="Finished Goods",
+            warehouse="Gudang A", uom="Pcs", actual_qty=10, reserved_qty=1, projected_qty=9,
+            valuation_rate=1000, stock_value=10000,
+        )
+        with patch.object(inv, "_stock_balance", return_value=([row], 1, 10000.0)) as mock_bal:
+            inv.export(
+                kind="balance", file_format="xlsx", from_date="2026-10-01",
+                to_date="2026-10-31", company="PT Juara Roti",
+            )
+
+        args = mock_bal.call_args[0][0]
+        # (warehouse, item, item_group, search, search_by, company)
+        self.assertEqual(args[-1], "PT Juara Roti")
+        self.assertEqual(frappe.response.get("filename"), "Stock Balance.xlsx")
+        data = _xlsxutils.make_xlsx.call_args[0][0]
+        self.assertEqual(data[0], inv.BALANCE_HEADER)
+        self.assertEqual(data[1][0], "ITEM-01")
+        self.assertEqual(data[-1][0], "Total")
+        self.assertEqual(data[-1][-1], 10000.0)
 
     def test_filter_options_no_permissions(self):
         """filter_options without user permissions returns all warehouses, distinct companies, and mapping."""
