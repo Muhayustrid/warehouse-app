@@ -194,11 +194,13 @@
 		if (!frm || !frm.doc) return;
 		const is_explicit = cint(frm.doc.set_posting_time) === 1;
 		const msg = is_explicit
-			? __("Posting Mode: Waktu Spesifik ({0} {1}). Target hitungan diterapkan pada timestamp ini.", [
-					frm.doc.posting_date,
-					frm.doc.posting_time,
-			  ])
-			: __("Posting Mode: Waktu Nyata (now). Target hitungan diterapkan pada waktu posting aktual saat submit.");
+			? __(
+					"Posting Mode: Specific Time ({0} {1}). Count targets apply at this timestamp.",
+					[frm.doc.posting_date, frm.doc.posting_time]
+			  )
+			: __(
+					"Posting Mode: Real Time (now). Count targets apply at the actual posting time on submit."
+			  );
 		const indicator = is_explicit ? "blue" : "green";
 		// Frappe appends a new block per call (and returns nothing): drop ours, show one, auto-hide.
 		clearTimeout(posting_indicator_timer);
