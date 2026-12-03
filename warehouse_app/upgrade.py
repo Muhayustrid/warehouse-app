@@ -2083,9 +2083,11 @@ def ensure_delivery_note_letterhead_koli():
 
 
 def ensure_format_print_pick_list():
-    """Ensure standard Pick List print format matches the clean corporate layout
-    with logo, phone, customer details, clean table with PICKER, PACKER, CHECKER,
-    summary for Time & Total Koli, and 3-column signature block."""
+    """Seed the Pick List print format once.
+
+    Existing formats are user-owned and may be edited in Desk; never overwrite
+    them during after_migrate.
+    """
     template_html = """<div class="pl-print-format">
 <style>
     @page {
@@ -2654,13 +2656,7 @@ def ensure_format_print_pick_list():
         frappe.db.commit()
         return "created"
 
-    doc = frappe.get_doc("Print Format", name)
-    doc.html = template_html
-    doc.custom_format = 1
-    doc.print_format_type = "Jinja"
-    doc.save(ignore_permissions=True)
-    frappe.db.commit()
-    return "updated"
+    return "unchanged"
 
 
 def ensure_format_print_packing_slip():
