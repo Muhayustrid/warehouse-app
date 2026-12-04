@@ -464,6 +464,7 @@ const PAGE_REPORT = 'Showing {first} to {last} of {totalRecords} results'
 									<span class="inv-med">{{ data.counterparty.dir === 'to' ? 'To' : 'From' }}:</span>
 									{{ [data.counterparty.warehouse, data.counterparty.party, data.counterparty.company].filter(Boolean).join(' · ') }}
 								</div>
+								<div v-if="data.remarks" class="inv-remarks">{{ data.remarks }}</div>
 							</div>
 						</template>
 					</Column>
@@ -627,6 +628,7 @@ const PAGE_REPORT = 'Showing {first} to {last} of {totalRecords} results'
 								{{ data.item_name }} <span class="inv-faint">/ {{ data.uom }}</span>
 							</div>
 							<div class="inv-xs inv-muted">at {{ data.warehouse }}</div>
+							<div v-if="data.remarks" class="inv-remarks">{{ data.remarks }}</div>
 						</template>
 					</Column>
 					<Column
@@ -717,6 +719,11 @@ const PAGE_REPORT = 'Showing {first} to {last} of {totalRecords} results'
 .inv-link:hover { text-decoration-color: currentColor; }
 .inv-foot-title { font-weight: 600; color: var(--ink); }
 .inv-foot-sub { font-size: 12px; font-weight: 400; color: var(--muted); }
+/* remarks produksi (diturunkan dari WO): kalimat operator, bukan badge status */
+.inv-remarks {
+	max-width: 20rem; margin-top: 6px; padding: 6px 10px; border-radius: 8px;
+	background: var(--warn-bg, #f7ecd2); font-size: 12px; font-style: italic; color: var(--warn-ink, #7a5a14);
+}
 /* ending negatif: blok merah solid menempel ke tepi sel (bg bad + teks putih) */
 .inv-neg-block { margin: -12px; padding: 12px; background: var(--bad-ink, #9c4736); color: #fff; }
 .inv-neg-uom { color: rgba(255, 255, 255, 0.8); }

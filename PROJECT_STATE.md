@@ -3,6 +3,18 @@
 Compressed 2026-11-06. Full prior history: `git show 810dacc:PROJECT_STATE.md`, TASKS.md (W1–W46),
 W49 evidence: docs/proofs/2026-11-05-sr-counted-input-protection.md.
 
+## W60 (2026-12-04) — Remarks otomatis di Inventory Movements — implemented, not committed
+- Movements/Stock Cards now derive remarks from the Work Order behind the Stock Entry:
+  `<item> Produksi <d Month yyyy> (Adon <n>)`, e.g. `Dough Keju Produksi 1 Desember 2026 (Adon 2)`.
+  One Stock Entry may carry several Work Orders/adonan, so adonan numbers are merged per item+date
+  (`12-13, 15-16`) and the Movements aggregate row shows the newest date plus `(+N tanggal lain)`.
+- Read-time derivation only (no new fields, no document writes); Works for both handover
+  (MR Item `custom_work_order`) and warehouse Production page (`Stock Entry.work_order`).
+  Derived label wins over the document's own remarks for those Stock Entries; export Movements
+  gains a Remarks column. Proof: `docs/proofs/2026-12-04-inventory-remarks.md`.
+- Evidence: 17 new unit tests (31 with inventory_company), live dev data for 1/4/6-WO entries,
+  endpoint + CSV + browser verified on dev.localhost. `test_partial_picker` failure is pre-existing.
+
 ## W59 (2026-12-04) — Merge PR #4 + #5 (warehouse) & production-app #9 — merged locally, not pushed
 - Merged `--no-ff` into `main`: PR #4 (Production page + BOM recipes in Settings), PR #5 (print-format
   seed), production_app PR #9 (Tanggal Produksi in the Tambah Plan wizard). Commits `4d26a76`,

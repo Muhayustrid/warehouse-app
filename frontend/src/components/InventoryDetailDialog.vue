@@ -469,9 +469,5 @@ const desk = (doctype, name) =>
 	background: var(--grey-bg, rgba(0, 0, 0, 0.05)); color: var(--muted);
 }
 .inv-ref-body { min-width: 0; }
-.inv-remarks {
-	max-width: 20rem; margin-top: 6px; padding: 6px 10px; border-radius: 8px;
-	background: var(--warn-bg, #f7ecd2); font-size: 12px; font-style: italic; color: var(--warn-ink, #7a5a14);
-}
 .inv-help { cursor: help; }
 </style>

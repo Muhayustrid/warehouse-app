@@ -472,3 +472,16 @@ Perbaikan saat review merge (semua sudah diverifikasi):
 6. `test_production` ditulis ulang environment-aware (fixture item/BOM/SE sendiri, tanpa nama company/gudang site dev) dan `test_print_format_seed` menguji Pick List + Packing Slip.
 
 Bukti: `docs/proofs/2026-12-04-production-merge.md` — gate scratch 4/4, `test_production` 4/4, dua migrate dev tidak mengubah md5 print format, browser dev (Production page, Settings save, wizard menulis `planned_start_date`), residu 0.
+
+## W60 — Remarks otomatis Inventory Movements dari Work Order (item + tanggal produksi + Adonan ke) — DONE (2026-12-04)
+Permintaan user: remarks otomatis pada Inventory Movements untuk serah terima produksi/warehouse app, contoh `Dough Keju Produksi 1 Desember 2026 (Adon 2)`; satu Stock Entry bisa memuat beberapa adonan, patokannya `custom_adonan_ke` di Work Order.
+
+Implementasi (`warehouse_app/warehouse_app/inventory.py`, read-time, tanpa field/doctype baru):
+1. `_production_rows` — UNION Work Order di balik Stock Entry: Material Transfer via `Material Request Item.custom_work_order` (serah terima) dan Manufacture via `Stock Entry.work_order` (halaman Production gudang).
+2. `_production_remark_label` + `_adonan_text` — `"<item> Produksi <d Bulan yyyy> (Adon <n>)"` dengan bulan Indonesia; nomor adonan diringkas jadi rentang (`1-3, 5`), 0 dibuang.
+3. `_production_remarks` — per Stock Entry, digabung per item+tanggal produksi.
+4. `_movement_remarks` — baris Movements adalah agregat item+gudang: adonan lintas SE per tanggal digabung, tanggal terbaru ditulis + `(+N tanggal lain)`.
+5. `_voucher_remarks` — label turunan WO menang atas `remarks` dokumen untuk SE produksi/serah terima; remarks dokumen tetap untuk transaksi lain. Export Movements mendapat kolom `Remarks`.
+6. UI: remarks di kolom Item Name (Movements) dan Reference (Stock Cards); `.inv-remarks` dipindah ke style non-scoped halaman.
+
+Bukti: `docs/proofs/2026-12-04-inventory-remarks.md` — 17 unit test baru (31 dengan inventory_company), data dev 1/4/6-WO (`Adon 12-13, 15-16`, `Adon 1-6`), endpoint movements/stock_cards, export CSV, browser dev 01–30 Nov 2026, performa bukan regresi (1938 ms vs 2455 ms sebelum perubahan).

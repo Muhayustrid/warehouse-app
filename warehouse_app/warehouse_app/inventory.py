@@ -258,8 +258,87 @@ def _counterparty_text(cp):
 	parts = [cp.get("warehouse"), cp.get("party"), cp.get("company")]
 	return ("To: " if cp["dir"] == "to" else "From: ") + " · ".join(p for p in parts if p)
 
+# Nama bulan Indonesia: remarks gudang dibaca operator, bukan UI ber-locale.
+MONTHS_ID = (
+	"Januari", "Februari", "Maret", "April", "Mei", "Juni",
+	"Juli", "Agustus", "September", "Oktober", "November", "Desember",
+)
+
+def _adonan_text(values):
+	"""Nomor adonan -> ringkas: 1,2,3,5 -> '1-3, 5' (0 = kosong, dibuang)."""
+	nums = sorted({cint(v) for v in values if cint(v) > 0})
+	if not nums:
+		return ""
+	parts, start, prev = [], nums[0], nums[0]
+	for n in nums[1:]:
+		if n == prev + 1:
+			prev = n
+			continue
+		parts.append(str(start) if start == prev else f"{start}-{prev}")
+		start = prev = n
+	parts.append(str(start) if start == prev else f"{start}-{prev}")
+	return ", ".join(parts)
+
+def _production_remark_label(item_name, prod_date, adonan):
+	"""'{item} Produksi {d Bulan yyyy} (Adon {n})' — contoh:
+	'Dough Keju Produksi 1 Desember 2026 (Adon 2)'. Tanpa tanggal, kata
+	'Produksi' dilepas; tanpa item, label dimulai dari tanggal."""
+	date = getdate(prod_date) if prod_date else None
+	label = item_name or ""
+	if date:
+		when = f"{date.day} {MONTHS_ID[date.month - 1]} {date.year}"
+		label = f"{label} Produksi {when}".strip() if label else when
+	adonan_text = _adonan_text(adonan)
+	return f"{label} (Adon {adonan_text})" if adonan_text else label
+
+def _production_rows(names):
+	"""Baris Work Order di balik Stock Entry produksi/serah terima:
+	(SE, item_code, item_name, tanggal produksi, adonan). Satu SE bisa memuat
+	banyak WO."""
+	if not names:
+		return []
+	return frappe.db.sql(
+		"""
+		select se.name, i.item_code, i.item_name,
+			coalesce(date(wo.planned_start_date), date(se.posting_date)) prod_date,
+			wo.custom_adonan_ke adonan
+		from `tabStock Entry` se
+		join `tabStock Entry Detail` sed on sed.parent = se.name
+		join `tabMaterial Request Item` mri on mri.name = sed.material_request_item
+		join `tabWork Order` wo on wo.name = mri.custom_work_order
+		join `tabItem` i on i.name = wo.production_item
+		where se.name in %(names)s and se.purpose = 'Material Transfer'
+		union
+		select se.name, i.item_code, i.item_name,
+			coalesce(date(wo.planned_start_date), date(se.posting_date)),
+			wo.custom_adonan_ke
+		from `tabStock Entry` se
+		join `tabWork Order` wo on wo.name = se.work_order
+		join `tabItem` i on i.name = wo.production_item
+		where se.name in %(names)s and se.purpose = 'Manufacture'
+		""",
+		{"names": tuple(names)},
+		as_dict=True,
+	)
+
+def _production_remarks(names):
+	"""Remarks turunan Work Order per Stock Entry: item + tanggal produksi +
+	nomor adonan. Satu SE bisa berisi beberapa WO/adonan per item+tanggal."""
+	groups = {}
+	for r in _production_rows(names):
+		groups.setdefault(r.name, {}).setdefault((r.prod_date, r.item_name), []).append(r.adonan)
+	return {
+		name: "; ".join(
+			_production_remark_label(item, prod_date, adonan)
+			for (prod_date, item), adonan in by_item.items()
+		)
+		for name, by_item in groups.items()
+	}
+
 def _voucher_remarks(rows):
-	"""Remarks dokumen sumber, satu query per voucher_type di halaman ini."""
+	"""Remarks dokumen sumber, satu query per voucher_type di halaman ini.
+	Stock Entry produksi/serah terima memakai remarks turunan Work Order
+	(item + tanggal produksi + adonan) — dokumennya sendiri sering kosong."""
 	by_type = {}
 	for r in rows:
 		by_type.setdefault(r.voucher_type, set()).add(r.voucher_no)
@@ -271,6 +350,10 @@ def _voucher_remarks(rows):
 			# ERPNext mengisi "No Remarks" sebagai default di beberapa doctype
 			if d.remarks and d.remarks.strip() != "No Remarks":
 				out[(vt, d.name)] = d.remarks.strip()
+	for name, remark in _production_remarks(by_type.get("Stock Entry") or set()).items():
+		# Produksi/serah terima: label WO (item + tanggal + adonan) adalah
+		# identitas yang dicari operator, jadi menang atas remarks dokumen.
+		out[("Stock Entry", name)] = remark
 	return out
 
 SEARCH_BY = {"name": "i.item_name", "sku": "s.item_code", "item_group": "i.item_group"}
@@ -306,7 +389,57 @@ def movements(
 		"end_value": sum(r.ev for r in agg),
 	}
 	rows = _movement_rows(agg[(page - 1) * page_len : page * page_len])
+	remarks = _movement_remarks(rows, from_date, to_date)
+	for row in rows:
+		row["remarks"] = remarks.get((row["item_code"], row["warehouse"]))
 	return {"rows": rows, "total": len(agg), "totals": totals}
+
+def _movement_remarks(chunk, from_date, to_date):
+	"""Remarks produksi per item+gudang utk baris Movements yang tampil.
+	Semua Stock Entry dalam periode digabung per item+tanggal produksi lalu
+	nomor adonannya diringkas — satu adonan dihitung sekali walau item itu
+	punya beberapa baris SLE."""
+	if not chunk:
+		return {}
+	conds = ["s.is_cancelled = 0", "s.voucher_type = 'Stock Entry'"]
+	values = {
+		"codes": tuple({r["item_code"] for r in chunk}),
+		"whs": tuple({r["warehouse"] for r in chunk}),
+	}
+	conds += ["s.item_code in %(codes)s", "s.warehouse in %(whs)s"]
+	if from_date:
+		conds.append("s.posting_datetime >= %(from_dt)s")
+		values["from_dt"] = str(getdate(from_date))
+	if to_date:
+		conds.append("s.posting_datetime < %(to_dt)s")
+		values["to_dt"] = str(add_days(getdate(to_date), 1))
+	sles = frappe.db.sql(
+		f"""select distinct s.item_code, s.warehouse, s.voucher_no
+			from {SLE} s where {" and ".join(conds)}""",
+		values,
+		as_dict=True,
+	)
+	if not sles:
+		return {}
+	# satu SE bisa menyentuh beberapa item; pasangkan per (SE, item)
+	targets = {(r.voucher_no, r.item_code): (r.item_code, r.warehouse) for r in sles}
+	item_names = {r["item_code"]: r.get("item_name") for r in chunk}
+	groups = {}
+	for r in _production_rows({r.voucher_no for r in sles}):
+		target = targets.get((r.name, r.item_code))
+		if target:
+			groups.setdefault(target, {}).setdefault(r.prod_date, []).append(r.adonan)
+	out = {}
+	for key, by_date in groups.items():
+		# baris Movements adalah agregat periode: tandai asal terbaru saja,
+		# sisanya sebagai hitungan supaya satu baris tidak menumpuk puluhan label
+		ordered = sorted(by_date.items(), key=lambda kv: str(kv[0]), reverse=True)
+		prod_date, adonan = ordered[0]
+		label = _production_remark_label(item_names.get(key[0]), prod_date, adonan)
+		if len(ordered) > 1:
+			label += f" (+{len(ordered) - 1} tanggal lain)"
+		out[key] = label
+	return out
 
 def _movement_agg(from_date, to_date, warehouse, item, item_group, item_code, search, search_by, company=None):
 	"""Agregat mentah per item+gudang (qty stock UOM), urut item_code, warehouse."""
@@ -525,7 +658,7 @@ STOCK_CARD_HEADER = [
 MOVEMENT_HEADER = [
 	"Item Code", "Item Name", "Warehouse", "UOM",
 	"Beginning Qty", "Beginning Value", "In Qty", "In Value",
-	"Out Qty", "Out Value", "Ending Qty", "Ending Value",
+	"Out Qty", "Out Value", "Ending Qty", "Ending Value", "Remarks",
 ]
 BALANCE_HEADER = [
 	"Item Code", "Item Name", "Item Group", "Warehouse", "UOM",
@@ -552,17 +685,20 @@ def export(
 	frappe.has_permission("Stock Ledger Entry", "export", throw=True)
 	if kind == "movements":
 		agg = _movement_agg(from_date, to_date, warehouse, item, item_group, item_code, search, search_by, company)
+		rows = _movement_rows(agg)
+		remarks = _movement_remarks(rows, from_date, to_date)
 		data = [MOVEMENT_HEADER] + [
 			[
 				r["item_code"], r["item_name"], r["warehouse"], r["uom"],
 				r["begin_qty"], r["begin_value"], r["in_qty"], r["in_value"],
 				r["out_qty"], r["out_value"], r["end_qty"], r["end_value"],
+				remarks.get((r["item_code"], r["warehouse"])) or "",
 			]
-			for r in _movement_rows(agg)
+			for r in rows
 		]
 		data.append(
 			["Total", "", "", "", "", sum(r.bv for r in agg), "", sum(r.iv for r in agg),
-			 "", sum(r.ov for r in agg), "", sum(r.ev for r in agg)]
+			 "", sum(r.ov for r in agg), "", sum(r.ev for r in agg), ""]
 		)
 		name = "Inventory Movements"
 	elif kind == "balance":
