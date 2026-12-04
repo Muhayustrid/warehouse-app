@@ -2451,11 +2451,9 @@ def ensure_format_print_pick_list():
                     </div>
                     {% endif %}
                     <div class="company-info">
-                        <div class="company-name">{{ doc.company or (company_doc.name if company_doc else "PT. JUARA ROTI INDONESIA") }}</div>
+                        <div class="company-name">{{ doc.company or (company_doc.name if company_doc else "") }}</div>
                         {% if company_doc and company_doc.phone_no %}
                             <div>Phone: {{ company_doc.phone_no }}</div>
-                        {% else %}
-                            <div>Phone: 08114232789</div>
                         {% endif %}
                         {% if company_doc and company_doc.email %}
                             <div>Email: {{ company_doc.email }}</div>
@@ -2660,9 +2658,11 @@ def ensure_format_print_pick_list():
 
 
 def ensure_format_print_packing_slip():
-    """Ensure standard Packing Slip print format matches the clean corporate layout in Image 3
-    with logo, phone, customer details, clean table with PICKER, PACKER, CHECKER,
-    summary for Time & Total Koli, and 3-column signature block."""
+    """Seed the Packing Slip print format once.
+
+    Existing formats are user-owned and may be edited in Desk; never overwrite
+    them during after_migrate.
+    """
     template_html = """<div class="ps-print-format">
 <style>
     @page {
@@ -2896,7 +2896,7 @@ def ensure_format_print_packing_slip():
 </style>
 
 {% set dn_doc = frappe.get_doc("Delivery Note", doc.delivery_note) if doc.delivery_note else None %}
-{% set company_name = (dn_doc.company if dn_doc else "") or "PT. JUARA ROTI INDONESIA" %}
+{% set company_name = (dn_doc.company if dn_doc else "") or frappe.db.get_single_value("Global Defaults", "default_company") or "" %}
 {% set company_doc = frappe.get_doc("Company", company_name) if company_name else None %}
 {% set total_pkgs = dn_doc.custom_total_packages if dn_doc and dn_doc.custom_total_packages else (doc.to_case_no or 1) %}
 {% set displayed_customer = (dn_doc.customer_name if dn_doc else "") or (dn_doc.customer if dn_doc else "") or "Internal / Outlet" %}
@@ -2923,7 +2923,7 @@ def ensure_format_print_packing_slip():
                         </div>
                     {% endif %}
                     <div class="company-name">{{ company_name }}</div>
-                    <div class="company-phone">Phone: {{ (company_doc.phone_no if company_doc else "") or "08114232789" }}</div>
+                    {% if company_doc and company_doc.phone_no %}<div class="company-phone">Phone: {{ company_doc.phone_no }}</div>{% endif %}
                     {% if company_doc and company_doc.email %}<div class="company-phone">Email: {{ company_doc.email }}</div>{% endif %}
                     {% if company_doc and company_doc.website %}<div class="company-phone">WEB: {{ company_doc.website }}</div>{% endif %}
                 </td>
@@ -3064,13 +3064,7 @@ def ensure_format_print_packing_slip():
         frappe.db.commit()
         return "created"
 
-    doc = frappe.get_doc("Print Format", name)
-    doc.html = template_html
-    doc.custom_format = 1
-    doc.print_format_type = "Jinja"
-    doc.save(ignore_permissions=True)
-    frappe.db.commit()
-    return "updated"
+    return "unchanged"
 
 
 def backfill_run_short_pick_snapshot():

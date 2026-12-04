@@ -292,11 +292,11 @@ function onBomPick(option) {
 async function save() {
 	saving.value = true
 	try {
-		const [rw] = await Promise.all([
-			saveHandoverWarehouses(source.value, target.value),
-			saveGroupItems(groupItems.value.map((it) => it.code)),
-			saveProductionBoms(productionBoms.value.map((it) => it.bom)),
-		])
+		// Serial: group items and production recipes both write the same
+		// Warehouse App Settings Single; parallel saves deadlock the row.
+		const rw = await saveHandoverWarehouses(source.value, target.value)
+		await saveGroupItems(groupItems.value.map((it) => it.code))
+		await saveProductionBoms(productionBoms.value.map((it) => it.bom))
 		source.value = rw.source || ''
 		target.value = rw.target || ''
 		toast.success('Settings saved')

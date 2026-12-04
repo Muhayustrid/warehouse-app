@@ -87,8 +87,11 @@ def _stock_qty(item_code: str, warehouse: str) -> float:
 
 
 def _display_uom(item_code: str) -> tuple[str, float]:
-	"""Preferred UOM for the quantity input (e.g. Botol = 250 g)."""
+	"""Preferred UOM for the quantity input (W21 Display UOM, e.g. Botol = 250 g)."""
 	stock_uom = frappe.db.get_value("Item", item_code, "stock_uom") or ""
+	preferred = frappe.db.get_value("Item", item_code, "custom_default_inventory_unit_of_measure")
+	if preferred and preferred == stock_uom:
+		return stock_uom or preferred, 1.0
 	rows = frappe.get_all(
 		"UOM Conversion Detail",
 		filters={
@@ -98,8 +101,11 @@ def _display_uom(item_code: str) -> tuple[str, float]:
 		},
 		fields=["uom", "conversion_factor"],
 		order_by="idx asc",
-		limit=1,
+		limit=0,
 	)
+	for row in rows:
+		if row.uom == preferred and flt(row.conversion_factor) > 0:
+			return row.uom, flt(row.conversion_factor)
 	if rows and flt(rows[0].conversion_factor) > 0:
 		return rows[0].uom, flt(rows[0].conversion_factor)
 	return stock_uom, 1.0
@@ -137,10 +143,11 @@ def _active_boms(company: str, names: list[str]) -> list[dict]:
 
 
 def _bom_materials(bom_name: str) -> list[dict]:
+	"""BOM materials in STOCK UOM (same basis as Work Order required_items)."""
 	rows = frappe.get_all(
 		"BOM Item",
 		filters={"parent": bom_name, "parenttype": "BOM"},
-		fields=["item_code", "qty", "stock_uom"],
+		fields=["item_code", "stock_qty", "stock_uom"],
 		order_by="idx asc",
 	)
 	names = {row.item_code for row in rows}
@@ -153,6 +160,7 @@ def _bom_materials(bom_name: str) -> list[dict]:
 		)
 	}
 	for row in rows:
+		row.qty = flt(row.stock_qty)
 		row.item_name = item_names.get(row.item_code) or row.item_code
 	return rows
 
@@ -312,7 +320,7 @@ def create_work_order(
 					row.item_code
 				)
 			)
-		required = flt(row.qty) * bom_factor
+		required = flt(row.stock_qty) * bom_factor
 		available = _stock_qty(row.item_code, selected["name"])
 		# shortcut: total Bin qty, not batch-level reservation; upgrade when
 		# batch/lot-specific production picking is required.

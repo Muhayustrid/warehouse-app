@@ -3,6 +3,21 @@
 Compressed 2026-11-06. Full prior history: `git show 810dacc:PROJECT_STATE.md`, TASKS.md (W1–W46),
 W49 evidence: docs/proofs/2026-11-05-sr-counted-input-protection.md.
 
+## W59 (2026-12-04) — Merge PR #4 + #5 (warehouse) & production-app #9 — merged locally, not pushed
+- Merged `--no-ff` into `main`: PR #4 (Production page + BOM recipes in Settings), PR #5 (print-format
+  seed), production_app PR #9 (Tanggal Produksi in the Tambah Plan wizard). Commits `4d26a76`,
+  `5625791`, `6b988d9` (warehouse) and `51554f9` (production).
+- Fixed after merge review: Packing Slip no longer overwritten on migrate; hardcoded company name/phone
+  removed from both print templates; BOM materials now in stock UOM; `_handover_fields_available` used
+  `table_exists` on a Single (always False -> Settings could never save); parallel saves of the same
+  Single deadlocked. Proof: `docs/proofs/2026-12-04-production-merge.md`.
+- Verified on dev.localhost (bind-mount overlay `docker/compose.dev.appmount.yaml`, no image rebuild):
+  Production page, Settings save, wizard date, 2x migrate keeps print-format md5. Scratch-site gate 4/4
+  and rewritten `test_production` 4/4 on srcount.localhost, residue 0.
+- Open: push/merge on GitHub, image rebuild, prod stack. Pre-existing failures unchanged:
+  `test_sr_client_script` node suite, `test_14_no_change_all_matched_behaviour`, `test_sr_install`
+  mock (no `ignore_permissions`).
+
 ## W58 (2026-12-01) — Inventory Stock Balance export DONE (deployed to dev.localhost:8000)
 - `inventory.export(kind="balance")`: same filters as the screen, period ignored, xlsx/csv, Total row, filename "Stock Balance". 100k row cap like the other tabs. `_stock_balance` helper extracted so screen and export share one query.
 - SPA: Export button now visible on the Stock Balance tab (was hidden).

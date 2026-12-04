@@ -42,12 +42,12 @@ def _clean_warehouse(value, label):
 
 def _handover_fields_available() -> bool:
 	# Test/fresh sites may not install production_app, which owns this DocType.
-	if not frappe.db.table_exists("Manufacturing Settings"):
+	# Manufacturing Settings is a Single: its fields live in tabSingles, so
+	# table_exists() is always False here — ask the DocType meta instead.
+	if not frappe.db.exists("DocType", "Manufacturing Settings"):
 		return False
-	return all(
-		frappe.db.has_column("Manufacturing Settings", fieldname)
-		for fieldname in SETTING_FIELDS.values()
-	)
+	meta = frappe.get_meta("Manufacturing Settings")
+	return all(meta.has_field(fieldname) for fieldname in SETTING_FIELDS.values())
 
 
 @frappe.whitelist()

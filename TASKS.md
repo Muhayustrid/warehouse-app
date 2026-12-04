@@ -457,3 +457,18 @@ Atas permintaan user ("uji end to end, fokus picklist dan batch"). Tiga lapis bu
 **Catatan silang**: kolom DB-nya sendiri di-drop oleh production_app FU97 (`drop_box_columns`, snapshot `fu97-box-columns-pre.json`) SETELAH report versi W38 ter-deploy — `information_schema LIKE '%custom_box%'` = 0 kolom di kedua site pasca-FU97; utk rollback: restore kolom dari snapshot + `git revert` report.
 
 **GOTCHA:** (a) Gate w9/w19 di site 1oktober2026 wajib `item_inventory_defaults` — tanpa itu SE submit fixture gagal "Please set default inventory account for item". (b) Run pertama w19 bisa mati `QueryDeadlockError` di teardown (hapus user fixture bertabrakan Contact) — jalankan ulang, `pre_clean` menyapu residu. (c) Verifikasi `bench execute` utk query 0 baris mencetak baris kosong — pakai SELECT COUNT(*) agar tak salah baca. (d) Report ini satu-satunya konsumen kolom box di seluruh app; setelah W38 jangan ada kode baru yang membaca `custom_box*`.
+
+## W59 — Merge PR #4 (Production page + resep BOM) + PR #5 (print format seed) + production-app PR #9 (Tanggal Produksi) — DONE (2026-12-04, merged lokal; belum push)
+Sumber: `Muhayustrid/warehouse-app` PR #4 `feat/production-upstream`, PR #5 `fix/print-format-seed`, `Muhayustrid/production-app` PR #9 `feat/plan-wizard-cards`. Merge `--no-ff` ke `main` lokal.
+
+Hasil merge (tanpa perubahan): halaman SPA `/gudang/work-orders` (pilih BOM gudang → qty → Work Order + Manufacture Stock Entry sekali klik, estimasi stok bahan, riwayat), seksi "Resep produksi" di Settings (child DocType `Warehouse App Production Recipe`, endpoint get/set/search), serta wizard `Tambah Plan` berisi field wajib Tanggal Produksi, kartu mode pembagian, dan "Input item lagi".
+
+Perbaikan saat review merge (semua sudah diverifikasi):
+1. `ensure_format_print_packing_slip` juga "seed once" — sebelumnya masih menimpa format setiap `after_migrate` (PR #5 hanya Pick List).
+2. Template cetak Pick List/Packing Slip tidak lagi menyimpan `PT. JUARA ROTI INDONESIA` / `08114232789`; fallback ke Company dokumen / Global Defaults, phone/email hanya bila Company punya nilainya.
+3. `_bom_materials` memakai `BOM Item.stock_qty` (bukan `qty` UOM baris) supaya cek ketersediaan bahan sama basisnya dengan Work Order/Bin; `_display_uom` mendahulukan W21 `custom_default_inventory_unit_of_measure`.
+4. `_handover_fields_available` tidak lagi memakai `table_exists()` untuk DocType Single (selalu False → Source/Target kosong dan Simpan Settings selalu gagal); kini cek `DocType` + meta field.
+5. `SettingsPage.save()` menyimpan tiga endpoint secara berurutan; paralel memicu `QueryDeadlockError` pada Single `Warehouse App Settings` yang sama.
+6. `test_production` ditulis ulang environment-aware (fixture item/BOM/SE sendiri, tanpa nama company/gudang site dev) dan `test_print_format_seed` menguji Pick List + Packing Slip.
+
+Bukti: `docs/proofs/2026-12-04-production-merge.md` — gate scratch 4/4, `test_production` 4/4, dua migrate dev tidak mengubah md5 print format, browser dev (Production page, Settings save, wizard menulis `planned_start_date`), residu 0.
