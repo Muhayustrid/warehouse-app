@@ -27,7 +27,7 @@ def apply():
     ensure_pl_fulfillment_fields()
     ensure_fulfillment_lineage_fields()
     ensure_delivery_note_letterhead_koli()
-    ensure_format_print_pick_list()
+    ensure_pick_list_print_format()
     ensure_format_print_packing_slip()
     retire_client_scripts()
     ensure_client_scripts()
@@ -2082,13 +2082,8 @@ def ensure_delivery_note_letterhead_koli():
     return "unchanged"
 
 
-def ensure_format_print_pick_list():
-    """Seed the Pick List print format once.
-
-    Existing formats are user-owned and may be edited in Desk; never overwrite
-    them during after_migrate.
-    """
-    template_html = """<div class="pl-print-format">
+PICK_LIST_PRINT_FORMAT = "Format Print Pick List"
+PICK_LIST_PRINT_TEMPLATE = r"""<div class="pl-print-format">
 <style>
     @page {
         size: A4 portrait;
@@ -2451,9 +2446,11 @@ def ensure_format_print_pick_list():
                     </div>
                     {% endif %}
                     <div class="company-info">
-                        <div class="company-name">{{ doc.company or (company_doc.name if company_doc else "") }}</div>
+                        <div class="company-name">{{ doc.company or (company_doc.name if company_doc else "PT. JUARA ROTI INDONESIA") }}</div>
                         {% if company_doc and company_doc.phone_no %}
                             <div>Phone: {{ company_doc.phone_no }}</div>
+                        {% else %}
+                            <div>Phone: 08114232789</div>
                         {% endif %}
                         {% if company_doc and company_doc.email %}
                             <div>Email: {{ company_doc.email }}</div>
@@ -2638,23 +2635,68 @@ def ensure_format_print_pick_list():
 {% endfor %}
 </div>"""
 
-    name = "Format Print Pick List"
-    if not frappe.db.exists("Print Format", name):
-        doc = frappe.get_doc({
-            "doctype": "Print Format",
-            "name": name,
-            "doc_type": "Pick List",
-            "module": "Stock",
-            "standard": "No",
-            "custom_format": 1,
-            "print_format_type": "Jinja",
-            "html": template_html,
-        })
-        doc.insert(ignore_permissions=True)
-        frappe.db.commit()
-        return "created"
 
-    return "unchanged"
+def ensure_pick_list_print_format():
+    """Ship the warehouse Pick List layout, then let the DocType default decide.
+
+    The layout is seeded once. Once it exists it belongs to the site, so edits
+    made in Desk survive every later migrate. Profiles that still pin that format
+    are cleared so the DocType default is what gets printed, and the app's layout
+    becomes that default only while the DocType has none. A default chosen in
+    Desk is never overwritten.
+    """
+    if not frappe.db.exists("DocType", "Pick List"):
+        return "skipped"
+
+    created = False
+    if not frappe.db.exists("Print Format", PICK_LIST_PRINT_FORMAT):
+        frappe.get_doc(
+            {
+                "doctype": "Print Format",
+                "name": PICK_LIST_PRINT_FORMAT,
+                "doc_type": "Pick List",
+                "module": "Stock",
+                "standard": "No",
+                "custom_format": 1,
+                "print_format_type": "Jinja",
+                "html": PICK_LIST_PRINT_TEMPLATE,
+            }
+        ).insert(ignore_permissions=True)
+        created = True
+
+    cleared = False
+    if frappe.db.exists("DocType", "Warehouse Fulfillment Profile"):
+        for fieldname in ("dry_print_format", "frozen_print_format"):
+            if frappe.db.exists("Warehouse Fulfillment Profile", {fieldname: PICK_LIST_PRINT_FORMAT}):
+                frappe.db.sql(
+                    f"""UPDATE `tabWarehouse Fulfillment Profile`
+                    SET `{fieldname}` = ''
+                    WHERE `{fieldname}` = %(pinned)s""",
+                    {"pinned": PICK_LIST_PRINT_FORMAT},
+                )
+                cleared = True
+
+    defaulted = False
+    if (
+        frappe.db.exists("Print Format", PICK_LIST_PRINT_FORMAT)
+        and frappe.get_meta("Pick List").default_print_format in ("", None)
+    ):
+        frappe.make_property_setter(
+            {
+                "doctype_or_field": "DocType",
+                "doctype": "Pick List",
+                "property": "default_print_format",
+                "value": PICK_LIST_PRINT_FORMAT,
+            }
+        )
+        frappe.clear_cache(doctype="Pick List")
+        defaulted = True
+
+    if created or cleared or defaulted:
+        frappe.db.commit()
+    if created or defaulted:
+        return "created"
+    return "updated" if cleared else "unchanged"
 
 
 def ensure_format_print_packing_slip():
