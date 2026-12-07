@@ -3,6 +3,20 @@
 Compressed 2026-11-06. Full prior history: `git show 810dacc:PROJECT_STATE.md`, TASKS.md (W1–W46),
 W49 evidence: docs/proofs/2026-11-05-sr-counted-input-protection.md.
 
+## W61 (2026-12-07) — Pick List print: warehouse layout, Desk-editable — merged to main, deploy pending
+- Root cause: the app pinned its own `Format Print Pick List` in
+  `Warehouse Fulfillment Profile.dry/frozen_print_format`; `/printview?...&format=<it>` bypassed the
+  format chosen in Desk, so customizations never appeared.
+- Fix: `ensure_pick_list_print_format()` seeds that layout once (create-only, never overwrites it),
+  clears the profile pins, and makes it the DocType default only while none is chosen. Desk edits to
+  the format show up immediately; a default chosen in Desk is never overwritten.
+- Evidence: 7 unit tests; live HTTP suite 28/28 (edit-in-Desk, admin default kept, dirty-state
+  migrate repair, idempotent x3); Chrome render 11/11 + SPA path 7/7; 2 extra `bench migrate`.
+  Merged PR #7 (`065cc51`) on 2026-12-07; the W59 company/phone hardcode it reintroduced was
+  removed again during the merge. Deploy pending (pull + one `bench migrate`).
+- Known gaps: `api.py:273` still hardcodes `Format Print Packing Slip`; `PickingPanel.onPrint` is dead
+  code; `print_paper_size`/`*_print_copies` are validated but never read by any print path.
+
 ## W60 (2026-12-04) — Remarks otomatis di Inventory Movements — implemented, not committed
 - Movements/Stock Cards now derive remarks from the Work Order behind the Stock Entry:
   `<item> Produksi <d Month yyyy> (Adon <n>)`, e.g. `Dough Keju Produksi 1 Desember 2026 (Adon 2)`.
