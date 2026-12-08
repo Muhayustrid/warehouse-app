@@ -3,7 +3,7 @@
 Compressed 2026-11-06. Prior history: `git show 810dacc:PROJECT_STATE.md`, TASKS.md (W1–W46); W49
 evidence: docs/proofs/2026-11-05-sr-counted-input-protection.md.
 
-## W62 (2026-12-08) — Order Queue: sort JADWAL newest ⇄ oldest — branch `feat/order-queue-sort`, not pushed
+## W62 (2026-12-08) — Order Queue: sort JADWAL newest ⇄ oldest — PR #8, merge + deploy pending
 - Header JADWAL is a button; `sort_dir=asc|desc` goes to `get_order_queue`. UI default `desc` (newest
   first); server default stays `asc`, so other callers (workspace sidebar) are unchanged.
 - Ordered after `stage` is known (`sort_queue_rows`, pure): active first, undated next, completed last —
@@ -15,6 +15,8 @@ evidence: docs/proofs/2026-11-05-sr-counted-input-protection.md.
 - Evidence: 30 unit tests (6 new); live HTTP 50/50 (all stages × both directions, search, page size, whole
   614-row sweep: no gaps/dupes, completed block last, range filter, invalid direction → 417); Chrome deep
   22/22 (default, toggle, page size, stage tab, empty state, 390px viewport) + screenshots.
+- Deploy after merge: `git pull` + `bench restart`; no `bench migrate`, no `bench build` (built assets are
+  committed and `sites/assets/warehouse_app` symlinks to `warehouse_app/warehouse_app/public`).
 
 ## W61 (2026-12-07) — Pick List print: warehouse layout, Desk-editable — merged, deploy pending
 - Root cause: the app pinned its `Format Print Pick List` in the profile, so `format=<it>` bypassed
