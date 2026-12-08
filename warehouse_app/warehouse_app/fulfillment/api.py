@@ -61,6 +61,7 @@ def get_order_queue(
 	to_date=None,
 	page=1,
 	page_length=20,
+	sort_dir="asc",
 ):
 	return load_order_queue(
 		company=company,
@@ -70,6 +71,7 @@ def get_order_queue(
 		to_date=to_date,
 		page=page,
 		page_length=page_length,
+		sort_dir=sort_dir,
 	)
 
 

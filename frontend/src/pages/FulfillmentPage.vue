@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
 	AlertTriangle,
+	ArrowDown,
 	ChevronLeft,
 	ChevronRight,
 	Filter,
@@ -39,6 +40,7 @@ const search = ref('')
 const stage = ref('all')
 const fromDate = ref('')
 const toDate = ref('')
+const sortDir = ref('desc')
 const loading = ref(false)
 const error = ref('')
 const filterOpen = ref(false)
@@ -96,6 +98,7 @@ async function load() {
 			to_date: toDate.value || undefined,
 			page: page.value,
 			page_length: pageLength.value,
+			sort_dir: sortDir.value,
 		})
 		if (token !== loadToken) return
 		company.value = res.company || company.value
@@ -132,6 +135,12 @@ function setStage(value) {
 function setPageSize(n) {
 	if (pageLength.value === n) return
 	pageLength.value = n
+	page.value = 1
+	load()
+}
+
+function toggleSort() {
+	sortDir.value = sortDir.value === 'desc' ? 'asc' : 'desc'
 	page.value = 1
 	load()
 }
@@ -331,7 +340,16 @@ function statusLabel(row) {
 				<div class="ff-thead">
 					<span>NO. SO</span>
 					<span>CUSTOMER / OUTLET</span>
-					<span>JADWAL</span>
+					<button
+						type="button"
+						class="ff-sort-btn"
+						:aria-label="sortDir === 'desc' ? 'Urutkan jadwal terlama dulu' : 'Urutkan jadwal terbaru dulu'"
+						:title="sortDir === 'desc' ? 'Terbaru di atas — klik untuk terlama dulu' : 'Terlama di atas — klik untuk terbaru dulu'"
+						@click="toggleSort"
+					>
+						<span>JADWAL</span>
+						<ArrowDown :size="12" :stroke-width="2.5" :class="['ff-sort-ico', { asc: sortDir === 'asc' }]" />
+					</button>
 					<span>STATUS</span>
 					<span>DRY / FROZEN</span>
 					<span></span>
@@ -694,6 +712,11 @@ function statusLabel(row) {
 }
 
 /* Grid Kolom Tabel (5 kolom data + 1 chevron) */
+/* Kolom tabel lebih lebar dari layar ponsel: biarkan bisa digeser, jangan dipotong. */
+.ff-body {
+	overflow-x: auto;
+}
+
 .ff-thead {
 	display: grid;
 	grid-template-columns: 200px minmax(220px, 1fr) 130px 140px 160px 32px;
@@ -711,6 +734,33 @@ function statusLabel(row) {
 .ff-tbody {
 	display: flex;
 	flex-direction: column;
+}
+
+.ff-sort-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 0;
+	border: 0;
+	background: none;
+	font: inherit;
+	color: inherit;
+	text-transform: inherit;
+	letter-spacing: inherit;
+	cursor: pointer;
+}
+
+.ff-sort-btn:hover,
+.ff-sort-btn:focus-visible {
+	color: var(--ink, #1e293b);
+}
+
+.ff-sort-ico {
+	transition: transform 0.12s ease;
+}
+
+.ff-sort-ico.asc {
+	transform: rotate(180deg);
 }
 
 .ff-trow {
