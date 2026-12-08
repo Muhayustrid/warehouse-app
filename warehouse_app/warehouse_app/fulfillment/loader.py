@@ -23,6 +23,7 @@ from warehouse_app.warehouse_app.fulfillment.queue import (
 	group_counts,
 	is_eligible,
 	safe_classify,
+	sort_queue_rows,
 )
 
 STAGES = ("open", "picking", "packing", "ready", "partially_delivered", "completed", "exception")
@@ -37,6 +38,7 @@ def load_order_queue(
 	to_date=None,
 	page=1,
 	page_length=20,
+	sort_dir="asc",
 ) -> dict:
 	_require_roles()
 	company = _resolve_company(company)
@@ -45,6 +47,9 @@ def load_order_queue(
 	stage = (stage or "all").strip().lower()
 	if stage not in ("all", *STAGES):
 		frappe.throw(_("Invalid fulfillment stage: {0}").format(stage))
+	sort_dir = (sort_dir or "asc").strip().lower()
+	if sort_dir not in ("asc", "desc"):
+		frappe.throw(_("Invalid sort direction: {0}").format(sort_dir))
 
 	profile = get_profile(company)
 	frozen = resolve_frozen(profile)
@@ -120,6 +125,7 @@ def load_order_queue(
 	if stage != "all":
 		rows = [row for row in rows if row["stage"] == stage]
 
+	rows = sort_queue_rows(rows, descending=sort_dir == "desc")
 	total = len(rows)
 	start = (page - 1) * page_length
 	return {
@@ -309,10 +315,12 @@ def _query_sales_orders(
 		["company", "=", company],
 		["status", "not in", ["Closed", "Cancelled"]],
 	]
+	# The UI filter is labelled "Rentang Tanggal Pengiriman", so it must narrow the
+	# delivery date — the same date the queue is sorted by.
 	if from_date:
-		filters.append(["transaction_date", ">=", from_date])
+		filters.append(["delivery_date", ">=", from_date])
 	if to_date:
-		filters.append(["transaction_date", "<=", to_date])
+		filters.append(["delivery_date", "<=", to_date])
 	or_filters = None
 	if search and search.strip():
 		like = f"%{search.strip()}%"
@@ -336,14 +344,6 @@ def _query_sales_orders(
 		or_filters=or_filters,
 		order_by="name asc",
 		limit_page_length=0,
-	)
-	rows.sort(
-		key=lambda row: (
-			flt(row.get("per_delivered")) >= 100,
-			not bool(row.get("delivery_date")),
-			row.get("delivery_date") or "",
-			row.get("name"),
-		)
 	)
 	return rows
 

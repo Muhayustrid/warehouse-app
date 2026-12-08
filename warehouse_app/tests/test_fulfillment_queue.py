@@ -8,6 +8,7 @@ from warehouse_app.warehouse_app.fulfillment.queue import (
 	group_counts,
 	is_eligible,
 	safe_classify,
+	sort_queue_rows,
 )
 
 
@@ -108,6 +109,68 @@ class TestSafeClassify(unittest.TestCase):
 	def test_frozen_and_dry_values(self):
 		self.assertEqual(safe_classify("Frozen", {"Frozen"}), ("frozen", None))
 		self.assertEqual(safe_classify("Dry", {"Frozen"}), ("dry", None))
+
+
+class TestSortQueueRows(unittest.TestCase):
+	rows = [
+		{"sales_order": "SO-C", "delivery_date": "2026-12-05", "stage": "open"},
+		{"sales_order": "SO-A", "delivery_date": "2026-12-10", "stage": "open"},
+		{"sales_order": "SO-B", "delivery_date": "2026-12-01", "stage": "picking"},
+		{"sales_order": "SO-DONE", "delivery_date": "2026-12-02", "stage": "completed"},
+		{"sales_order": "SO-NODATE", "delivery_date": None, "stage": "open"},
+	]
+
+	def test_newest_first(self):
+		ordered = sort_queue_rows(self.rows, descending=True)
+		self.assertEqual(
+			[row["sales_order"] for row in ordered],
+			["SO-A", "SO-C", "SO-B", "SO-NODATE", "SO-DONE"],
+		)
+
+	def test_oldest_first(self):
+		ordered = sort_queue_rows(self.rows)
+		self.assertEqual(
+			[row["sales_order"] for row in ordered],
+			["SO-B", "SO-C", "SO-A", "SO-NODATE", "SO-DONE"],
+		)
+
+	def test_completed_and_undated_stay_last(self):
+		for descending in (False, True):
+			ordered = sort_queue_rows(self.rows, descending=descending)
+			names = [row["sales_order"] for row in ordered]
+			self.assertEqual(names[-1], "SO-DONE")
+			self.assertEqual(names[-2], "SO-NODATE")
+
+	def test_same_date_keeps_a_stable_order(self):
+		rows = [
+			{"sales_order": "SO-2", "delivery_date": "2026-12-05", "stage": "open"},
+			{"sales_order": "SO-1", "delivery_date": "2026-12-05", "stage": "open"},
+		]
+		self.assertEqual(
+			[row["sales_order"] for row in sort_queue_rows(rows)],
+			["SO-1", "SO-2"],
+		)
+		self.assertEqual(
+			[row["sales_order"] for row in sort_queue_rows(rows, descending=True)],
+			["SO-1", "SO-2"],
+		)
+
+	def test_accepts_date_objects(self):
+		import datetime
+
+		rows = [
+			{"sales_order": "SO-X", "delivery_date": datetime.date(2026, 12, 1), "stage": "open"},
+			{"sales_order": "SO-Y", "delivery_date": datetime.date(2026, 12, 9), "stage": "open"},
+		]
+		self.assertEqual(
+			[row["sales_order"] for row in sort_queue_rows(rows, descending=True)],
+			["SO-Y", "SO-X"],
+		)
+
+	def test_does_not_mutate_input(self):
+		original = [dict(row) for row in self.rows]
+		sort_queue_rows(self.rows, descending=True)
+		self.assertEqual(self.rows, original)
 
 
 class TestEligibility(unittest.TestCase):

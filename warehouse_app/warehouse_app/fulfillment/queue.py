@@ -60,6 +60,26 @@ def is_eligible(
 	return float(outstanding_qty or 0) > 0
 
 
+def sort_queue_rows(rows: Iterable[Mapping], descending: bool = False) -> list:
+	"""Order queue rows: active first, undated next, completed last.
+
+	The date direction flips; bucket order never does, so finished orders stay
+	out of the way. `stage` is the value the UI shows, so bucket on that (not on
+	`per_delivered`, which can disagree by a rounding hair).
+	"""
+
+	def name(row):
+		return row.get("sales_order") or row.get("name") or ""
+
+	def bucket(row):
+		return (row.get("stage") == "completed", not row.get("delivery_date"))
+
+	rows = sorted(rows, key=name)
+	rows.sort(key=lambda row: str(row.get("delivery_date") or ""), reverse=descending)
+	rows.sort(key=bucket)
+	return rows
+
+
 def safe_classify(
 	item_group: str | None,
 	frozen: set[str] | None,
