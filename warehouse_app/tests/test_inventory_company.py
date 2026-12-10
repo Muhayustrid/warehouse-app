@@ -92,6 +92,7 @@ class TestInventoryCompanyRegression(unittest.TestCase):
                     item_code="ITEM-01",
                     item_name="Item 1",
                     warehouse="Gudang A",
+                    company="PT Juara Roti",
                     posting_datetime="2026-10-01 10:00:00",
                     voucher_type="Stock Entry",
                     voucher_no="STE-001",
@@ -111,6 +112,7 @@ class TestInventoryCompanyRegression(unittest.TestCase):
             res = inv.stock_cards(company="PT Juara Roti")
 
         self.assertEqual(res["total"], 1)
+        self.assertEqual(res["rows"][0]["company"], "PT Juara Roti")
         self.assertTrue(len(captured_queries) >= 1)
         count_query, count_values = captured_queries[0]
         self.assertIn("s.company = %(company)s", count_query)
@@ -155,6 +157,7 @@ class TestInventoryCompanyRegression(unittest.TestCase):
         q, vals = captured_queries[0]
         self.assertIn("s.company = %(company)s", q)
         self.assertEqual(vals.get("company"), "PT Juara Roti")
+        self.assertIn("wh.company", q)
 
     def test_movements_positional_args_backward_compatibility(self):
         """Calling movements with positional page=2, page_len=50 must not treat page as company."""
@@ -173,6 +176,22 @@ class TestInventoryCompanyRegression(unittest.TestCase):
         self.assertNotIn("s.company = %(company)s", q)
         self.assertIsNone(vals.get("company"))
 
+    def test_movement_rows_include_company(self):
+        """Movements rows carry the warehouse company from the aggregate."""
+        def mock_sql(query, values=None, as_dict=False):
+            return [frappe._dict(item_code="ITEM-01", item_name="Item 1", uom="Pcs", factor=1)]
+
+        chunk = [
+            frappe._dict(
+                item_code="ITEM-01", warehouse="Gudang A", company="PT Juara Roti",
+                bq=0, bv=0, iq=10, iv=1000, oq=0, ov=0, eq=10, ev=1000,
+            )
+        ]
+        with patch.object(frappe.db, "sql", side_effect=mock_sql):
+            rows = inv._movement_rows(chunk)
+
+        self.assertEqual(rows[0]["company"], "PT Juara Roti")
+
     def test_stock_balance_explicit_company(self):
         """stock_balance with company filters by w.company and joins tabWarehouse."""
         captured_queries = []
@@ -190,6 +209,7 @@ class TestInventoryCompanyRegression(unittest.TestCase):
         q, vals = captured_queries[0]
         self.assertIn("w.company = %(company)s", q)
         self.assertIn("`tabWarehouse` w", q)
+        self.assertIn("`tabStock Ledger Entry`", q)  # zero-stock pairs stay listed
         self.assertEqual(vals.get("company"), "PT Juara Roti")
 
     def test_stock_balance_positional_args_backward_compatibility(self):
@@ -294,6 +314,8 @@ class TestInventoryCompanyRegression(unittest.TestCase):
 
     def test_export_explicit_company(self):
         """export forwards company filter to stock_cards and movements."""
+        for header in (inv.STOCK_CARD_HEADER, inv.MOVEMENT_HEADER, inv.BALANCE_HEADER):
+            self.assertIn("Company", header)
         with patch.object(inv, "_stock_cards", return_value=([], 0)) as mock_cards, \
              patch.object(inv, "_movement_agg", return_value=[]) as mock_mov:
 
@@ -316,7 +338,8 @@ class TestInventoryCompanyRegression(unittest.TestCase):
         """export kind=balance forwards filters, ignores the period and appends a Total row."""
         row = frappe._dict(
             item_code="ITEM-01", item_name="Item 1", item_group="Finished Goods",
-            warehouse="Gudang A", uom="Pcs", actual_qty=10, reserved_qty=1, projected_qty=9,
+            warehouse="Gudang A", company="PT Juara Roti", uom="Pcs",
+            actual_qty=10, reserved_qty=1, projected_qty=9,
             valuation_rate=1000, stock_value=10000,
         )
         with patch.object(inv, "_stock_balance", return_value=([row], 1, 10000.0)) as mock_bal:
@@ -332,6 +355,7 @@ class TestInventoryCompanyRegression(unittest.TestCase):
         data = _xlsxutils.make_xlsx.call_args[0][0]
         self.assertEqual(data[0], inv.BALANCE_HEADER)
         self.assertEqual(data[1][0], "ITEM-01")
+        self.assertEqual(data[1][4], "PT Juara Roti")
         self.assertEqual(data[-1][0], "Total")
         self.assertEqual(data[-1][-1], 10000.0)
 

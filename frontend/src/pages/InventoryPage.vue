@@ -351,28 +351,6 @@ const PAGE_REPORT = 'Showing {first} to {last} of {totalRecords} results'
 									filter
 								/>
 							</div>
-							<div class="ffield">
-								<label>Company</label>
-								<Select
-									v-model="company"
-									:options="companyOptions"
-									placeholder="All companies"
-									class="pv-select inv-wfull"
-									showClear
-									filter
-								/>
-							</div>
-							<div class="ffield">
-								<label>Warehouse</label>
-								<Select
-									v-model="warehouse"
-									:options="filteredWarehouseOptions"
-									placeholder="All warehouses"
-									class="pv-select inv-wfull"
-									showClear
-									filter
-								/>
-							</div>
 							<button type="button" class="btn filter-clear" :disabled="!activeFilterCount" @click="clearFilters">
 								Clear
 							</button>
@@ -448,6 +426,11 @@ const PAGE_REPORT = 'Showing {first} to {last} of {totalRecords} results'
 					<Column header="Warehouse">
 						<template #body="{ data }">
 							<span class="inv-nw inv-muted">{{ data.warehouse }}</span>
+						</template>
+					</Column>
+					<Column header="Company">
+						<template #body="{ data }">
+							<span class="inv-nw inv-muted">{{ data.company }}</span>
 						</template>
 					</Column>
 					<Column header="Date">
@@ -549,6 +532,11 @@ const PAGE_REPORT = 'Showing {first} to {last} of {totalRecords} results'
 							<span class="inv-nw inv-muted">{{ data.warehouse }}</span>
 						</template>
 					</Column>
+					<Column header="Company">
+						<template #body="{ data }">
+							<span class="inv-nw inv-muted">{{ data.company }}</span>
+						</template>
+					</Column>
 					<Column header="UOM">
 						<template #body="{ data }">
 							<span class="inv-muted">{{ data.uom }}</span>
@@ -574,7 +562,7 @@ const PAGE_REPORT = 'Showing {first} to {last} of {totalRecords} results'
 
 					<ColumnGroup v-if="balance.total" type="footer">
 						<Row>
-							<Column :colspan="8">
+							<Column :colspan="9">
 								<template #footer>
 									<div class="inv-foot-title">Total</div>
 									<div class="inv-foot-sub">all {{ balance.total }} results</div>
@@ -631,6 +619,11 @@ const PAGE_REPORT = 'Showing {first} to {last} of {totalRecords} results'
 							<div v-if="data.remarks" class="inv-remarks">{{ data.remarks }}</div>
 						</template>
 					</Column>
+					<Column header="Company">
+						<template #body="{ data }">
+							<span class="inv-nw inv-muted">{{ data.company }}</span>
+						</template>
+					</Column>
 					<Column
 						v-for="c in MOVE_COLS"
 						:key="c.key"
@@ -664,7 +657,7 @@ const PAGE_REPORT = 'Showing {first} to {last} of {totalRecords} results'
 
 					<ColumnGroup v-if="moves.total" type="footer">
 						<Row>
-							<Column :colspan="2">
+							<Column :colspan="3">
 								<template #footer>
 									<div class="inv-foot-title">Total</div>
 									<div class="inv-foot-sub">all {{ moves.total }} results</div>
@@ -758,9 +751,9 @@ const PAGE_REPORT = 'Showing {first} to {last} of {totalRecords} results'
 .inv-page .dseg { border-radius: 6px; background: #f3f4f6; }
 .inv-page .dseg-btn.on { background: #fff; color: #111827; box-shadow: 0 1px 2px rgba(36, 48, 58, 0.12); }
 .inv-page .pv-table .p-datatable-tbody > tr:hover > td { background: #f9fafb; }
-.ph-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 4px; }
+.ph-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-top: 4px; }
 .ph-filter,
-.ph-warehouse { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.ph-warehouse { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; font-size: 12.5px; font-weight: 500; color: var(--muted); white-space: nowrap; }
 .ph-filter .inv-filter-select,
 .ph-warehouse .inv-warehouse-select { min-width: 14rem; }
 
@@ -769,9 +762,9 @@ const PAGE_REPORT = 'Showing {first} to {last} of {totalRecords} results'
   .inv-page .page-head { flex-direction: column; align-items: stretch; gap: 10px; }
   .inv-page .ph-filters { width: 100%; flex-direction: column; align-items: stretch; gap: 8px; margin-top: 0; }
   .inv-page .ph-filter,
-  .inv-page .ph-warehouse { width: 100%; }
+  .inv-page .ph-warehouse { width: 100%; align-items: stretch; }
   .inv-page .ph-filter .inv-filter-select,
-  .inv-page .ph-warehouse .inv-warehouse-select { flex: 1; min-width: 0; }
+  .inv-page .ph-warehouse .inv-warehouse-select { width: 100%; min-width: 0; }
   .inv-page .inv-toolbar { flex-wrap: wrap; gap: 8px; }
   /* tab ledger: baris sendiri, geser menyamping sendiri — jangan potong label */
   .inv-page .dseg { flex: 1 1 100%; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }

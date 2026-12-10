@@ -1,4 +1,4 @@
-import{c}from"./index-sRS-JBig.js";/**
+import{c}from"./index-BboGuUHg.js";/**
  * @license lucide-vue-next v0.544.0 - ISC
  *
  * This source code is licensed under the ISC license.

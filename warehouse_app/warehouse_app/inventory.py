@@ -147,7 +147,7 @@ def _stock_cards(filter_args, limit, offset):
 	# filter); keyset pagination bila ledger tumbuh jauh melebihi itu.
 	rows = frappe.db.sql(
 		f"""
-		select s.name, s.item_code, i.item_name, s.warehouse, s.posting_datetime,
+		select s.name, s.item_code, i.item_name, s.warehouse, s.company, s.posting_datetime,
 			s.voucher_type, s.voucher_no, s.voucher_detail_no, s.qty_after_transaction, s.stock_value,
 			s.stock_value_difference, {QTY_CHANGE} as qty_change, {UOM_COLS}
 		from (
@@ -174,6 +174,7 @@ def _stock_cards(filter_args, limit, offset):
 				"item_code": r.item_code,
 				"item_name": r.item_name,
 				"warehouse": r.warehouse,
+				"company": r.company,
 				"posting_datetime": str(r.posting_datetime),
 				"voucher_type": r.voucher_type,
 				"voucher_no": r.voucher_no,
@@ -457,7 +458,7 @@ def _movement_agg(from_date, to_date, warehouse, item, item_group, item_code, se
 	# tabel ringkasan per periode bila Bin menembus ratusan ribu.
 	return frappe.db.sql(
 		f"""
-		select item_code, warehouse,
+		select item_code, warehouse, company,
 			sum(if(pdt < %(from)s, dq, 0)) bq, sum(if(pdt < %(from)s, dv, 0)) bv,
 			sum(if(pdt >= %(from)s and {is_in}, dq, 0)) iq,
 			sum(if(pdt >= %(from)s and {is_in}, dv, 0)) iv,
@@ -465,14 +466,15 @@ def _movement_agg(from_date, to_date, warehouse, item, item_group, item_code, se
 			sum(if(pdt >= %(from)s and {is_out}, -dv, 0)) ov,
 			sum(dq) eq, sum(dv) ev
 		from (
-			select s.item_code, s.warehouse, s.posting_datetime pdt,
+			select s.item_code, s.warehouse, wh.company, s.posting_datetime pdt,
 				s.qty_after_transaction - ifnull(lag(s.qty_after_transaction) over w, 0) dq,
 				s.stock_value - ifnull(lag(s.stock_value) over w, 0) dv
 			from {SLE} s join `tabItem` i on i.name = s.item_code
+			join `tabWarehouse` wh on wh.name = s.warehouse
 			where {where}
 			window w as (partition by s.item_code, s.warehouse order by s.posting_datetime, s.creation)
 		) x
-		group by item_code, warehouse
+		group by item_code, warehouse, company
 		having bq or bv or iq or iv or oq or ov
 		order by item_code, warehouse
 		""",
@@ -508,6 +510,7 @@ def _movement_rows(chunk):
 				"item_code": r.item_code,
 				"item_name": meta.item_name,
 				"warehouse": r.warehouse,
+				"company": r.company,
 				"uom": meta.uom,
 				"begin_qty": r.bq / f,
 				"begin_value": r.bv,
@@ -528,8 +531,9 @@ def stock_balance(
 	warehouse=None, item=None, item_group=None, search=None, search_by="name", page=1, page_len=20,
 	company=None,
 ):
-	"""Tab Stock Balance: saldo saat ini per item+gudang (Bin, actual_qty != 0),
-	qty & valuation rate dalam Default Inventory UOM (fallback stock UOM)."""
+	"""Tab Stock Balance: saldo saat ini per item+gudang (Bin), termasuk pasangan
+	yang saldonya 0 tapi pernah punya ledger (default report native). Qty &
+	valuation rate dalam Default Inventory UOM (fallback stock UOM)."""
 	frappe.has_permission("Bin", "read", throw=True)
 	page, page_len = _page(page, page_len)
 	rows, total, total_value = _stock_balance(
@@ -539,7 +543,16 @@ def stock_balance(
 
 def _stock_balance(filter_args, limit, offset):
 	warehouse, item, item_group, search, search_by, company = filter_args
-	conds, values = ["b.actual_qty != 0"], {}
+	# Sertakan pasangan item+gudang yang pernah punya ledger walau saldonya
+	# kini 0 — default "Include Zero Stock Items" report Stock Balance native,
+	# supaya item tidak "hilang" begitu stok habis. Bin menyimpan ribuan baris
+	# 0 tanpa riwayat ledger (sisa restore), jadi syaratnya EXISTS ke SLE.
+	conds, values = [
+		"""(b.actual_qty != 0 or exists (
+			select 1 from `tabStock Ledger Entry` s
+			where s.item_code = b.item_code and s.warehouse = b.warehouse and s.is_cancelled = 0
+		))"""
+	], {}
 	if warehouse:
 		conds.append("b.warehouse = %(warehouse)s")
 		values["warehouse"] = warehouse
@@ -566,7 +579,7 @@ def _stock_balance(filter_args, limit, offset):
 	total, total_value = frappe.db.sql(f"select count(*), ifnull(sum(b.stock_value), 0) {base}", values)[0]
 	values.update(limit=limit, offset=offset)
 	rows = frappe.db.sql(
-		f"""select b.item_code, i.item_name, i.item_group, b.warehouse, {UOM_COLS},
+		f"""select b.item_code, i.item_name, i.item_group, b.warehouse, w.company, {UOM_COLS},
 			b.actual_qty, b.reserved_qty, b.projected_qty, b.valuation_rate, b.stock_value
 		{base} order by b.item_code, b.warehouse limit %(limit)s offset %(offset)s""",
 		values,
@@ -651,17 +664,17 @@ def filter_options():
 
 EXPORT_MAX = 100_000
 STOCK_CARD_HEADER = [
-	"Item Code", "Item Name", "Warehouse", "Date", "Voucher Type", "Voucher No", "UOM",
+	"Item Code", "Item Name", "Warehouse", "Company", "Date", "Voucher Type", "Voucher No", "UOM",
 	"Stock Before", "In", "Out", "Stock After",
 	"Balance Before", "Value Change", "Balance After", "Counterparty", "Remarks",
 ]
 MOVEMENT_HEADER = [
-	"Item Code", "Item Name", "Warehouse", "UOM",
+	"Item Code", "Item Name", "Warehouse", "Company", "UOM",
 	"Beginning Qty", "Beginning Value", "In Qty", "In Value",
 	"Out Qty", "Out Value", "Ending Qty", "Ending Value", "Remarks",
 ]
 BALANCE_HEADER = [
-	"Item Code", "Item Name", "Item Group", "Warehouse", "UOM",
+	"Item Code", "Item Name", "Item Group", "Warehouse", "Company", "UOM",
 	"Actual Qty", "Reserved Qty", "Projected Qty", "Valuation Rate", "Stock Value",
 ]
 
@@ -689,7 +702,7 @@ def export(
 		remarks = _movement_remarks(rows, from_date, to_date)
 		data = [MOVEMENT_HEADER] + [
 			[
-				r["item_code"], r["item_name"], r["warehouse"], r["uom"],
+				r["item_code"], r["item_name"], r["warehouse"], r["company"], r["uom"],
 				r["begin_qty"], r["begin_value"], r["in_qty"], r["in_value"],
 				r["out_qty"], r["out_value"], r["end_qty"], r["end_value"],
 				remarks.get((r["item_code"], r["warehouse"])) or "",
@@ -697,7 +710,7 @@ def export(
 			for r in rows
 		]
 		data.append(
-			["Total", "", "", "", "", sum(r.bv for r in agg), "", sum(r.iv for r in agg),
+			["Total", "", "", "", "", "", sum(r.bv for r in agg), "", sum(r.iv for r in agg),
 			 "", sum(r.ov for r in agg), "", sum(r.ev for r in agg), ""]
 		)
 		name = "Inventory Movements"
@@ -712,13 +725,13 @@ def export(
 			)
 		data = [BALANCE_HEADER] + [
 			[
-				r["item_code"], r["item_name"], r["item_group"], r["warehouse"], r["uom"],
+				r["item_code"], r["item_name"], r["item_group"], r["warehouse"], r["company"], r["uom"],
 				r["actual_qty"], r["reserved_qty"], r["projected_qty"],
 				r["valuation_rate"], r["stock_value"],
 			]
 			for r in rows
 		]
-		data.append(["Total", "", "", "", "", "", "", "", "", total_value])
+		data.append(["Total", "", "", "", "", "", "", "", "", "", total_value])
 		name = "Stock Balance"
 	else:
 		# ponytail: satu file dibangun di memori; batas EXPORT_MAX baris —
@@ -732,7 +745,7 @@ def export(
 			)
 		data = [STOCK_CARD_HEADER] + [
 			[
-				r["item_code"], r["item_name"], r["warehouse"], r["posting_datetime"][:19],
+				r["item_code"], r["item_name"], r["warehouse"], r["company"], r["posting_datetime"][:19],
 				r["voucher_type"], r["voucher_no"], r["uom"],
 				r["qty_before"], r["qty_in"] or 0, r["qty_out"] or 0, r["qty_after"],
 				r["value_before"], r["value_change"], r["value_after"],

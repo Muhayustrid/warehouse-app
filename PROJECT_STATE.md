@@ -3,6 +3,24 @@
 Compressed 2026-11-06. Prior history: `git show 810dacc:PROJECT_STATE.md`, TASKS.md (W1–W46); W49
 evidence: docs/proofs/2026-11-05-sr-counted-input-protection.md.
 
+## W63 (2026-12-10) — Inventory Report: Company column + header filters + zero-stock rows — deployed dev, not committed
+- `inventory.py`: `company` ikut di baris Stock Cards (`s.company`), Movements (`tabWarehouse.wh.company`
+  di agregat) dan Stock Balance (`w.company`); export xlsx/csv mendapat kolom Company (urutan sama dgn layar).
+- Stock Balance kini menyertakan pasangan item+gudang yang pernah punya SLE walau `actual_qty = 0`
+  (EXISTS ke SLE, bukan `actual_qty = 0` polos — Bin punya 6.189 baris 0 tanpa ledger sisa restore).
+  Ini meniru default report native "Include Zero Stock Items = 1"; item yang stoknya habis tidak hilang.
+- `InventoryPage.vue`: kolom Company di ketiga tab; dropdown Company/Warehouse hanya di kepala halaman,
+  label di ATAS combobox (hemat tempat), duplikat di popover Filters dihapus. Clear tetap mereset keduanya;
+  Company menyempitkan opsi Warehouse.
+- Evidence: pytest `test_inventory_company` 15/15 + `test_inventory_remarks` 17/17; node
+  `inventory-regression` 5/5; `npm run build` OK. Live dev (overlay `compose.dev.appmount.yaml`):
+  total Stock Balance 2.110 = 1.989 Bin ber-stok + 121 pasangan nol ber-ledger; native report (include
+  zero) 2.110 baris utk rentang setahun; BB260058/BB260022@Gudang Produksi kini muncul (0). Browser
+  Administrator: tabel 2.110 baris, label Company/Warehouse di atas, screenshot ok.
+- Deploy dev: `docker compose -f docker/compose.dev.yaml -f docker/compose.dev.appmount.yaml up -d
+  --no-deps backend websocket scheduler queue-short queue-long` + restart backend/queue/scheduler.
+  Catatan: `1oktober2026` sedang mati; stack aktif `erpnext-dev`/`erpnext-prod` (baked image).
+
 ## W62 (2026-12-08) — Order Queue: sort JADWAL newest ⇄ oldest — PR #8, merge + deploy pending
 - Header JADWAL is a button; `sort_dir=asc|desc` goes to `get_order_queue`. UI default `desc` (newest
   first); server default stays `asc`, so other callers (workspace sidebar) are unchanged.

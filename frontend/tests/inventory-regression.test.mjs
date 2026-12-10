@@ -124,20 +124,28 @@ test('InventoryPage loads company options and maps filtered warehouses', () => {
 	const { descriptor } = parse(raw)
 
 	// Template checks:
-	// 1. Header has Company select before Warehouse select
+	// 1. Header has Company select before Warehouse select, only there
+	//    (the Filters popover keeps period/item/group; company+warehouse live on top)
 	const headerCompanyIdx = descriptor.template.content.indexOf('companyOptions')
 	const headerWarehouseIdx = descriptor.template.content.indexOf('filteredWarehouseOptions')
 	assert.ok(headerCompanyIdx > 0, 'header should contain company select with companyOptions')
 	assert.ok(headerWarehouseIdx > headerCompanyIdx, 'company select must appear before warehouse select in header')
+	assert.equal(
+		descriptor.template.content.indexOf('companyOptions', headerCompanyIdx + 1),
+		-1,
+		'company select must not be duplicated in the filter popover',
+	)
 
-	// 2. Both warehouse selects use filteredWarehouseOptions
+	// 2. Exactly one warehouse select, using filteredWarehouseOptions
 	const matches = [...descriptor.template.content.matchAll(/:options="filteredWarehouseOptions"/g)]
-	assert.equal(matches.length, 2, 'both header and popover warehouse selects must use filteredWarehouseOptions')
+	assert.equal(matches.length, 1, 'only the header warehouse select remains')
 
-	// 3. Popover also has company before warehouse
-	const popoverCompanyIdx = descriptor.template.content.indexOf('companyOptions', headerCompanyIdx + 1)
-	assert.ok(popoverCompanyIdx > headerCompanyIdx, 'popover should contain company select')
-	assert.ok(matches[1].index > popoverCompanyIdx, 'company select must appear before warehouse select in popover')
+	// 3. Company column on every report table
+	assert.equal(
+		[...descriptor.template.content.matchAll(/<Column header="Company">/g)].length,
+		3,
+		'Stock Cards, Stock Balance and Movements each show a Company column',
+	)
 
 	// 4. Script loads opts.companies and opts.warehouse_company
 	assert.ok(raw.includes('opts?.companies'), 'InventoryPage must load opts.companies')
